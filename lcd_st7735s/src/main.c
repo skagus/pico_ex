@@ -6,6 +6,8 @@
 #include "button.h"
 #include "ui_menu.h"
 #include "gfx.h"
+#include "lfs_pico.h"
+#include "cdc_shell.h"
 
 #define ABS_USC(x)      (x)
 #define ABS_MSEC(x)     ((uint64_t)(x) * 1000)
@@ -21,13 +23,19 @@ int main(void) {
     // 1. 기본 입출력 및 주변장치 초기화
     stdio_init_all();
 
-    // 2. 버튼 GPIO 초기화 (GP26: UP, GP27: DOWN, GP28: CANCEL, GP29: OK)
+    // 2. LittleFS 파일시스템 초기화 (마운트 또는 자동 포맷)
+    lfs_pico_init();
+
+    // 3. USB CDC 파일 관리 셸 초기화
+    cdc_shell_init();
+
+    // 4. 버튼 GPIO 초기화 (GP26: UP, GP27: DOWN, GP28: CANCEL, GP29: OK)
     button_init();
 
-    // 3. UI 상태 관리자 초기화
+    // 5. UI 상태 관리자 초기화
     ui_init();
 
-    // 1. 화면 초기화
+    // 6. 화면 초기화
     lcd_init();
 
     printf("\n=======================================================\n");
@@ -52,6 +60,9 @@ int main(void) {
     absolute_time_t curr;
 
     while (true) {
+        // USB CDC 셸 입력 논블로킹 폴링
+        cdc_shell_poll();
+
         curr = get_absolute_time();
         uint64_t ui_diff = absolute_time_diff_us(ui_prev, curr);
         if(ui_diff >= ABS_MSEC(30) && !lcd_is_busy())
@@ -81,7 +92,6 @@ int main(void) {
         uint64_t my_diff = absolute_time_diff_us(my_prev, curr);
         if( my_diff > ABS_SEC(1))  // 1 sec.
         {
-            printf("Tick\n");
             gpio_put(LED_PIN, !gpio_get(LED_PIN));
             my_prev = curr;
         }

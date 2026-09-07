@@ -70,3 +70,8 @@ H/W 구성
     - OK 버튼을 눌러서 메뉴 선택.
     - Cancel 버튼은 항상 이전 메뉴로 돌아감.
 
+- 추가기능: LittleFS 적용
+  - XIP flash 공간의 남은 부분을 이용하여 LittleFS 지원 기능 추가.
+  - USB CDC를 통하여 LittleFS 의 파일을 관리할 수 있는 명령어를 지원한다.
+  - USB CDC를 통해서 LittleFS에 파일을 복사해 넣거나, 갖고올 수 있는 python script를 작성한다.
+  

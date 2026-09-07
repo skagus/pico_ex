@@ -19,6 +19,10 @@ add_executable(${PROJECT_NAME}
     src/button.c
     src/ui_menu.c
     src/spi_man.c
+    src/lfs_pico.c
+    src/cdc_shell.c
+    src/littlefs/lfs.c
+    src/littlefs/lfs_util.c
 )
 
 # Generate the PIO header file from our .pio file and add it to our executable
@@ -29,6 +33,7 @@ add_executable(${PROJECT_NAME}
 # Include directories (src directory & generated PIO header directory)
 target_include_directories(${PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}/src
+    ${CMAKE_CURRENT_LIST_DIR}/src/littlefs
     ${CMAKE_CURRENT_BINARY_DIR}
     ${CMAKE_CURRENT_BINARY_DIR}/src
 )
@@ -42,6 +47,8 @@ target_link_libraries(${PROJECT_NAME}
     hardware_spi
     hardware_dma
     hardware_clocks
+    hardware_flash
+    hardware_sync
     m
 )
 
