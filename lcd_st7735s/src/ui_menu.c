@@ -712,23 +712,21 @@ widget_act wnd_menu(uint16_t *buf, uint8_t* ctx, bool b_1st) {
 // ---------------------------------------------------------------------------
 // 최상위 메인 화면 (대기/Standby)
 // ---------------------------------------------------------------------------
-static void render_main(uint16_t *buf, int win_id) {
-    gfx_clear(buf, COLOR_BLACK);
-
-    render_header(buf, "MAIN");
-
-    // 중앙 안내 박스
-    gfx_fill_rect(buf, 10, 25, 108, 70, COLOR_NAVY);
-    gfx_draw_rect(buf, 10, 25, 108, 70, COLOR_CYAN);
-
-    gfx_draw_string_centered(buf, 35, "SYSTEM IDLE", COLOR_YELLOW, GFX_COLOR_TRANSPARENT, 1);
-    gfx_draw_string_centered(buf, 50, "Press [OK]", COLOR_WHITE, GFX_COLOR_TRANSPARENT, 1);
-    gfx_draw_string_centered(buf, 65, "to Enter Menu", COLOR_WHITE, GFX_COLOR_TRANSPARENT, 1);
-    gfx_draw_string_centered(buf, 80, "<< >>", COLOR_WHITE, GFX_COLOR_TRANSPARENT, 1);
-
-    char foot[30];
-    sprintf(foot, "Win %2d", win_id);
-    render_footer(buf, foot, "OK:Menu");
+static void render_main(uint16_t *buf, uint8_t* ctx, int win_id, bool b_1st) {
+    switch(win_id)
+    {
+        case 0:
+            wnd_display_progress(buf, ctx, b_1st);
+            break;
+        case 1:
+            wnd_display_pattern(buf, ctx, b_1st);
+            break;
+        case 2:
+            wnd_display_color(buf, ctx, b_1st);
+            break;
+        default:
+            break;
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -768,14 +766,17 @@ void ui_main(uint16_t* buf) {
             wnd_menu(buf, (uint8_t*)p_ctx + sizeof(main_ctx), true);
         }
         else {
+            bool b_1st = false;
             // Don't care about Button's direction.
             if (button_was_pressed(BTN_DOWN)) {
                 p_ctx->n_act_win = (p_ctx->n_act_win + 1) % NUM_MAIN_WIN;
+                b_1st = true;
             }
             else if(button_was_pressed(BTN_UP)) {
                 p_ctx->n_act_win = (p_ctx->n_act_win + NUM_MAIN_WIN - 1) % NUM_MAIN_WIN;
+                b_1st = true;
             }
-            render_main(buf, p_ctx->n_act_win);
+            render_main(buf, p_ctx + 1, p_ctx->n_act_win, b_1st);
         }
     }
     else {
@@ -784,7 +785,7 @@ void ui_main(uint16_t* buf) {
         if (ret == WG_EXIT) {
             // 메뉴에서 Exit → Standby 화면으로
             p_ctx->b_active = true;
-            render_main(buf, p_ctx->n_act_win);
+            render_main(buf, p_ctx + 1, p_ctx->n_act_win, true);
         }
     }
 }
