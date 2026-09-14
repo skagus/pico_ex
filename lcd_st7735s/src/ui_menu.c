@@ -9,6 +9,10 @@
 #include "button.h"
 #include "gfx.h"
 #include "st7735s.h"
+#include "lfs_pico.h"
+#include "littlefs/lfs.h"
+#include <stdlib.h>
+#include "upng.h"
 
 // ---------------------------------------------------------------------------
 // Forward declarations (list_item_func 시그니처)
@@ -22,37 +26,7 @@ static widget_act wnd_display_progress(uint16_t *buf, uint8_t* ctx, bool first_c
 static widget_act wnd_display_text(uint16_t *buf, uint8_t* ctx, bool first_call);
 static widget_act wnd_display_menu(uint16_t *buf, uint8_t* ctx, bool first_call);
 static widget_act wnd_display_button(uint16_t *buf, uint8_t* ctx, bool first_call);
-
-// ---------------------------------------------------------------------------
-// 메뉴 항목 정의 (list_widget)
-// ---------------------------------------------------------------------------
-static list_widget menus =
-{
-    .num_items = 9,
-    .title = "ST7735",
-    .item = {
-        "LCD Test",
-        "Show ID",
-        "Show Time",
-        "Show Color",
-        "Show Pattern",
-        "Show Progress",
-        "Show Text",
-        "Show Menu",
-        "Show Button",
-    },
-    .item_func = {
-        wnd_lcd_test,
-        wnd_display_id,
-        wnd_display_time,
-        wnd_display_color,
-        wnd_display_pattern,
-        wnd_display_progress,
-        wnd_display_text,
-        wnd_display_menu,
-        wnd_display_button,
-    }
-};
+static widget_act wnd_menu_file_selector(uint16_t *buf, uint8_t* ctx, bool first_call);
 
 
 // ---------------------------------------------------------------------------
@@ -102,10 +76,10 @@ static void render_footer(uint16_t *buf, const char *left_hint, const char *righ
 // ---------------------------------------------------------------------------
 // 메뉴 리스트 렌더링 (menu_ctx 기반)
 // ---------------------------------------------------------------------------
-static void render_menu_list(uint16_t *buf, int selected, int scroll_top) {
+static void render_menu_list(uint16_t *buf, list_widget* p_list, int selected, int scroll_top) {
 
     // 1. Title Bar
-    render_header(buf, menus.title);
+    render_header(buf, p_list->title);
 
     // 2. Body: 메뉴 항목 표시 (반응형 행 높이)
     int start_y = 16;
@@ -115,7 +89,7 @@ static void render_menu_list(uint16_t *buf, int selected, int scroll_top) {
 
     for (int i = 0; i < MENU_VISIBLE_COUNT; i++) {
         int item_idx = scroll_top + i;
-        if (item_idx >= menus.num_items) break;
+        if (item_idx >= p_list->num_items) break;
 
         int y = start_y + (i * item_height);
         bool is_selected = (item_idx == selected);
@@ -126,13 +100,13 @@ static void render_menu_list(uint16_t *buf, int selected, int scroll_top) {
             
             // 번호와 메뉴명 출력 (검은색 폰트)
             char text[32];
-            snprintf(text, sizeof(text), "%-11s", menus.item[item_idx]);
+            snprintf(text, sizeof(text), "%-11s", p_list->item[item_idx]);
             gfx_draw_string(buf, 4, y + (item_height - 8) / 2, text, COLOR_BLACK, GFX_COLOR_TRANSPARENT, 1);
         } else {
             // 미선택 메뉴는 일반 텍스트
             gfx_fill_rect(buf, 2, y + 1, LCD_WIDTH - 10, item_height - 2, COLOR_BLACK);
             char text[32];
-            snprintf(text, sizeof(text), "%-11s", menus.item[item_idx]);
+            snprintf(text, sizeof(text), "%-11s", p_list->item[item_idx]);
             gfx_draw_string(buf, 4, y + (item_height - 8) / 2, text, COLOR_LIGHTGRAY, GFX_COLOR_TRANSPARENT, 1);
         }
     }
@@ -145,8 +119,8 @@ static void render_menu_list(uint16_t *buf, int selected, int scroll_top) {
 
     
     // 스크롤 썸(Thumb) 계산
-    int thumb_h = (track_h * MENU_VISIBLE_COUNT) / menus.num_items;
-    int max_scroll = menus.num_items - MENU_VISIBLE_COUNT;
+    int thumb_h = (track_h * MENU_VISIBLE_COUNT) / p_list->num_items;
+    int max_scroll = p_list->num_items - MENU_VISIBLE_COUNT;
     int thumb_y = track_y;
     if (max_scroll > 0) {
         thumb_y += (scroll_top * (track_h - thumb_h)) / max_scroll;
@@ -155,7 +129,7 @@ static void render_menu_list(uint16_t *buf, int selected, int scroll_top) {
 
     // 4. Status Bar (하단 인디케이터 및 버튼 가이드)
     char status_str[32];
-    snprintf(status_str, sizeof(status_str), "[%02d/%02d]", selected + 1, menus.num_items);
+    snprintf(status_str, sizeof(status_str), "[%02d/%02d]", selected + 1, p_list->num_items);
     render_footer(buf, status_str, "OK:Enter");
 }
 
@@ -384,7 +358,7 @@ static widget_act wnd_display_color(uint16_t *buf, uint8_t* ctx, bool first_call
 static widget_act wnd_display_pattern(uint16_t *buf, uint8_t* ctx, bool first_call) {
     struct {
         float anim_angle;
-    } * my_ctx = ctx;
+    } * my_ctx = (void*)ctx;
 
     if(first_call)
     {
@@ -431,7 +405,7 @@ static widget_act wnd_display_progress(uint16_t *buf, uint8_t* ctx, bool first_c
 
     struct {
         float progress_val;
-    } * my_ctx = ctx;
+    } * my_ctx = (void*)ctx;
 
     if(first_call)
     {
@@ -524,7 +498,7 @@ static widget_act wnd_display_menu(uint16_t *buf, uint8_t* ctx, bool first_call)
 
     struct {
         int sub_menu_selected;
-    }* my_ctx = ctx;
+    }* my_ctx = (void*)ctx;
 
     if (first_call) {
         my_ctx->sub_menu_selected = 0;
@@ -631,6 +605,35 @@ static widget_act wnd_display_button(uint16_t *buf, uint8_t* ctx, bool first_cal
 //   [main_ctx] [menu_ctx] [자식 위젯 ctx ...]
 //              ^-- p_ctx 가 가리키는 위치
 // ---------------------------------------------------------------------------
+
+static list_widget menus =
+{
+    .num_items = 9,
+    .title = "ST7735",
+    .item = {
+        "LCD Test",
+        "Show ID",
+        "Show Time",
+        "Show Color",
+        "Show Pattern",
+        "Show Progress",
+        "Show Text",
+        "Show Menu",
+        "Show Button",
+    },
+    .item_func = {
+        wnd_lcd_test,
+        wnd_display_id,
+        wnd_display_time,
+        wnd_display_color,
+        wnd_display_pattern,
+        wnd_display_progress,
+        wnd_display_text,
+        wnd_display_menu,
+        wnd_display_button,
+    }
+};
+
 widget_act wnd_menu(uint16_t *buf, uint8_t* ctx, bool b_1st) {
     if (!buf) return WG_NONE;
 
@@ -638,7 +641,7 @@ widget_act wnd_menu(uint16_t *buf, uint8_t* ctx, bool b_1st) {
         bool b_active;      // true: 메뉴 리스트 표시 중, false: 자식 위젯 활성
         int selected;       // 현재 선택된 항목 인덱스
         int scroll_top;     // 스크롤 시작 인덱스
-    }* my_ctx = ctx;
+    }* my_ctx = (void*)ctx;
 
     // 첫 진입: context 초기화 및 메뉴 리스트 그리기
     if (b_1st) {
@@ -647,17 +650,17 @@ widget_act wnd_menu(uint16_t *buf, uint8_t* ctx, bool b_1st) {
         my_ctx->selected = 0;
         my_ctx->scroll_top = 0;
         gfx_clear(buf, COLOR_BLACK);
-        render_menu_list(buf, my_ctx->selected, my_ctx->scroll_top);
+        render_menu_list(buf, &menus, my_ctx->selected, my_ctx->scroll_top);
         return WG_NONE;
     }
 
     // 자식 위젯이 활성 상태인 경우 (b_active == false)
     if (!my_ctx->b_active) {
-        widget_act ret = menus.item_func[my_ctx->selected](buf, my_ctx + 1, false);
+        widget_act ret = menus.item_func[my_ctx->selected](buf, (uint8_t*)(my_ctx + 1), false);
         if (WG_EXIT == ret) {
             my_ctx->b_active = true;
             gfx_clear(buf, COLOR_BLACK);
-            render_menu_list(buf, my_ctx->selected, my_ctx->scroll_top);
+            render_menu_list(buf, &menus, my_ctx->selected, my_ctx->scroll_top);
         }
         return WG_NONE;
     }
@@ -670,7 +673,7 @@ widget_act wnd_menu(uint16_t *buf, uint8_t* ctx, bool b_1st) {
         // 선택된 항목의 자식 위젯 진입
         my_ctx->b_active = false;
         // 자식 위젯 첫 호출
-        menus.item_func[my_ctx->selected](buf, my_ctx + 1, true);
+        menus.item_func[my_ctx->selected](buf, (uint8_t*)(my_ctx + 1), true);
         return WG_NONE;
     }
 
@@ -704,10 +707,452 @@ widget_act wnd_menu(uint16_t *buf, uint8_t* ctx, bool b_1st) {
 
     // 메뉴 리스트가 활성 상태 (b_active == true)
     gfx_clear(buf, COLOR_BLACK);
-    render_menu_list(buf, my_ctx->selected, my_ctx->scroll_top);
+    render_menu_list(buf, &menus, my_ctx->selected, my_ctx->scroll_top);
 
     return WG_NONE;
 }
+
+
+// ---------------------------------------------------------------------------
+// LittleFS File Selector
+// ---------------------------------------------------------------------------
+#define MAX_LFS_FILES       32
+#define MAX_PATH_LEN        128
+#define MAX_NAME_LEN        24
+
+typedef struct {
+    char name[MAX_NAME_LEN];
+    uint8_t type;       // LFS_TYPE_DIR (2) or LFS_TYPE_REG (1)
+    uint32_t size;
+} file_item_t;
+
+typedef struct _file_selector_ctx {
+    char cur_path[MAX_PATH_LEN];
+    int num_items;
+    int selected;
+    int scroll_top;
+    file_item_t items[MAX_LFS_FILES];
+} file_selector_ctx;
+
+static bool scan_directory(file_selector_ctx *ctx, const char *path) {
+    lfs_t *lfs = lfs_pico_get_fs();
+    if (!lfs) {
+        printf("LFS: Filesystem not mounted.\r\n");
+        return false;
+    }
+
+    if (!path || path[0] == '\0') {
+        strncpy(ctx->cur_path, "/", sizeof(ctx->cur_path) - 1);
+    } else {
+        strncpy(ctx->cur_path, path, sizeof(ctx->cur_path) - 1);
+    }
+    ctx->cur_path[sizeof(ctx->cur_path) - 1] = '\0';
+
+    ctx->num_items = 0;
+    ctx->selected = 0;
+    ctx->scroll_top = 0;
+
+    lfs_dir_t dir;
+    int err = lfs_dir_open(lfs, &dir, ctx->cur_path);
+    if (err) {
+        printf("LFS: Failed to open dir '%s' (err: %d)\r\n", ctx->cur_path, err);
+        return false;
+    }
+
+    // 루트 디렉터리가 아니면 상위 이동 항목("..")을 맨 앞에 추가
+    bool is_root = (strcmp(ctx->cur_path, "/") == 0);
+    if (!is_root) {
+        strncpy(ctx->items[ctx->num_items].name, "..", MAX_NAME_LEN - 1);
+        ctx->items[ctx->num_items].name[MAX_NAME_LEN - 1] = '\0';
+        ctx->items[ctx->num_items].type = LFS_TYPE_DIR;
+        ctx->items[ctx->num_items].size = 0;
+        ctx->num_items++;
+    }
+
+    struct lfs_info info;
+    while (ctx->num_items < MAX_LFS_FILES) {
+        err = lfs_dir_read(lfs, &dir, &info);
+        if (err <= 0) break; // 에러 또는 EOF
+
+        // "." 및 ".."은 건너뜀 (..는 루트 아닐 때 이미 맨 앞에 수동 추가함)
+        if (strcmp(info.name, ".") == 0 || strcmp(info.name, "..") == 0) {
+            continue;
+        }
+
+        file_item_t *item = &ctx->items[ctx->num_items];
+        strncpy(item->name, info.name, MAX_NAME_LEN - 1);
+        item->name[MAX_NAME_LEN - 1] = '\0';
+        item->type = info.type;
+        item->size = info.size;
+        ctx->num_items++;
+    }
+
+    lfs_dir_close(lfs, &dir);
+    return true;
+}
+
+static void render_file_list(uint16_t *buf, file_selector_ctx *ctx) {
+    // 1. Header: 타이틀바에 현재 디렉터리 경로 표시
+    char title[32];
+    snprintf(title, sizeof(title), "LFS:%s", ctx->cur_path);
+    render_header(buf, title);
+
+    int start_y = 16;
+    int footer_y = LCD_HEIGHT - 14;
+    int available_h = footer_y - start_y;
+    int item_height = available_h / MENU_VISIBLE_COUNT;
+
+    // 빈 디렉터리인 경우
+    if (ctx->num_items == 0) {
+        gfx_draw_string(buf, 12, 48, "(No Files)", COLOR_LIGHTGRAY, GFX_COLOR_TRANSPARENT, 1);
+        render_footer(buf, "[00/00]", "[CANCEL]");
+        return;
+    }
+
+    // 2. 항목 리스트 표시
+    for (int i = 0; i < MENU_VISIBLE_COUNT; i++) {
+        int item_idx = ctx->scroll_top + i;
+        if (item_idx >= ctx->num_items) break;
+
+        int y = start_y + (i * item_height);
+        bool is_selected = (item_idx == ctx->selected);
+        file_item_t *it = &ctx->items[item_idx];
+
+        char display_str[32];
+        if (it->type == LFS_TYPE_DIR) {
+            snprintf(display_str, sizeof(display_str), "[D] %-10s", it->name);
+        } else {
+            snprintf(display_str, sizeof(display_str), "    %-10s", it->name);
+        }
+
+        if (is_selected) {
+            gfx_fill_rect(buf, 2, y + 1, LCD_WIDTH - 10, item_height - 2, COLOR_WHITE);
+            gfx_draw_string(buf, 4, y + (item_height - 8) / 2, display_str, COLOR_BLACK, GFX_COLOR_TRANSPARENT, 1);
+        } else {
+            gfx_fill_rect(buf, 2, y + 1, LCD_WIDTH - 10, item_height - 2, COLOR_BLACK);
+            uint16_t text_color = (it->type == LFS_TYPE_DIR) ? COLOR_YELLOW : COLOR_LIGHTGRAY;
+            gfx_draw_string(buf, 4, y + (item_height - 8) / 2, display_str, text_color, GFX_COLOR_TRANSPARENT, 1);
+        }
+    }
+
+    // 3. 스크롤바 표시
+    int track_x = LCD_WIDTH - 6;
+    int track_y = start_y;
+    int track_h = item_height * MENU_VISIBLE_COUNT;
+    gfx_fill_rect(buf, track_x, track_y, 4, track_h, COLOR_DARKGRAY);
+
+    if (ctx->num_items > 0) {
+        int thumb_h = (track_h * MENU_VISIBLE_COUNT) / ctx->num_items;
+        if (thumb_h < 4) thumb_h = 4;
+        if (thumb_h > track_h) thumb_h = track_h;
+        int max_scroll = ctx->num_items - MENU_VISIBLE_COUNT;
+        int thumb_y = track_y;
+        if (max_scroll > 0) {
+            thumb_y += (ctx->scroll_top * (track_h - thumb_h)) / max_scroll;
+        }
+        gfx_fill_rect(buf, track_x, thumb_y, 4, thumb_h, COLOR_CYAN);
+    }
+
+    // 4. 하단 상태바
+    char status_str[32];
+    snprintf(status_str, sizeof(status_str), "[%02d/%02d]", ctx->selected + 1, ctx->num_items);
+    render_footer(buf, status_str, "OK:Select");
+}
+
+/* File selector  
+ * LittleFS 파일시스템을 탐색하여 디렉터리 이동 및 파일을 선택합니다.
+ * 파일 선택 시 콘솔에 full path를 출력합니다.
+ */
+widget_act wnd_file(uint16_t *buf, uint8_t* ctx, bool b_1st, char* p_path) {
+    if (!buf) return WG_NONE;
+
+    file_selector_ctx *my_ctx = (file_selector_ctx*)ctx;
+
+    // 첫 진입 시 초기화 및 디렉터리 스캔
+    if (b_1st) {
+        memset(my_ctx, 0, sizeof(file_selector_ctx));
+        const char *start_dir = (p_path && p_path[0] != '\0') ? p_path : "/";
+        scan_directory(my_ctx, start_dir);
+        gfx_clear(buf, COLOR_BLACK);
+        render_file_list(buf, my_ctx);
+        return WG_NONE;
+    }
+
+    // 1. CANCEL 버튼: 상위로 빠져나가기
+    if (button_was_pressed(BTN_CANCEL)) {
+        return WG_EXIT;
+    }
+
+    // 2. OK 버튼: 디렉터리 진입 또는 파일 선택
+    if (button_was_pressed(BTN_OK)) {
+        if (my_ctx->num_items > 0) {
+            file_item_t *sel = &my_ctx->items[my_ctx->selected];
+
+            if (sel->type == LFS_TYPE_DIR) {
+                // 디렉터리 처리
+                if (strcmp(sel->name, "..") == 0) {
+                    // 상위 디렉터리로 이동
+                    char *last_slash = strrchr(my_ctx->cur_path, '/');
+                    if (last_slash != NULL) {
+                        if (last_slash == my_ctx->cur_path) {
+                            // "/folder" -> "/"
+                            my_ctx->cur_path[1] = '\0';
+                        } else {
+                            // "/folder/sub" -> "/folder"
+                            *last_slash = '\0';
+                        }
+                    } else {
+                        strcpy(my_ctx->cur_path, "/");
+                    }
+                    scan_directory(my_ctx, my_ctx->cur_path);
+                } else {
+                    // 하위 디렉터리로 진입
+                    char new_path[MAX_PATH_LEN];
+                    if (strcmp(my_ctx->cur_path, "/") == 0) {
+                        snprintf(new_path, sizeof(new_path), "/%s", sel->name);
+                    } else {
+                        snprintf(new_path, sizeof(new_path), "%s/%s", my_ctx->cur_path, sel->name);
+                    }
+                    scan_directory(my_ctx, new_path);
+                }
+                gfx_clear(buf, COLOR_BLACK);
+                render_file_list(buf, my_ctx);
+                return WG_NONE;
+            } else {
+                // 파일 선택!
+                char full_path[MAX_PATH_LEN];
+                if (strcmp(my_ctx->cur_path, "/") == 0) {
+                    snprintf(full_path, sizeof(full_path), "/%s", sel->name);
+                } else {
+                    snprintf(full_path, sizeof(full_path), "%s/%s", my_ctx->cur_path, sel->name);
+                }
+
+                if (p_path) {
+                    strncpy(p_path, full_path, MAX_PATH_LEN - 1);
+                    p_path[MAX_PATH_LEN - 1] = '\0';
+                }
+                return WG_EXIT;
+            }
+        }
+    }
+
+    // 3. UP 버튼: 커서 위로 이동
+    if (button_was_pressed(BTN_UP)) {
+        if (my_ctx->num_items > 0) {
+            if (my_ctx->selected > 0) {
+                my_ctx->selected--;
+                if (my_ctx->selected < my_ctx->scroll_top) {
+                    my_ctx->scroll_top = my_ctx->selected;
+                }
+            } else {
+                // 맨 위에서 UP -> 맨 아래로 래핑
+                my_ctx->selected = my_ctx->num_items - 1;
+                if (my_ctx->num_items > MENU_VISIBLE_COUNT) {
+                    my_ctx->scroll_top = my_ctx->num_items - MENU_VISIBLE_COUNT;
+                } else {
+                    my_ctx->scroll_top = 0;
+                }
+            }
+        }
+    }
+
+    // 4. DOWN 버튼: 커서 아래로 이동
+    if (button_was_pressed(BTN_DOWN)) {
+        if (my_ctx->num_items > 0) {
+            if (my_ctx->selected < my_ctx->num_items - 1) {
+                my_ctx->selected++;
+                if (my_ctx->selected >= my_ctx->scroll_top + MENU_VISIBLE_COUNT) {
+                    my_ctx->scroll_top = my_ctx->selected - MENU_VISIBLE_COUNT + 1;
+                }
+            } else {
+                // 맨 아래에서 DOWN -> 맨 위로 래핑
+                my_ctx->selected = 0;
+                my_ctx->scroll_top = 0;
+            }
+        }
+    }
+
+    // 화면 렌더링
+    gfx_clear(buf, COLOR_BLACK);
+    render_file_list(buf, my_ctx);
+
+    return WG_NONE;
+}
+
+// 메뉴 목록에서 파일 선택기를 호출하기 위한 래퍼 함수
+static widget_act wnd_menu_file_selector(uint16_t *buf, uint8_t* ctx, bool first_call) {
+    return wnd_file(buf, ctx, first_call, NULL);
+}
+
+// ---------------------------------------------------------------------------
+// PNG 파일 판별 및 이미지 뷰어 위젯
+// ---------------------------------------------------------------------------
+static bool is_png_file(const char *path) {
+    if (!path) return false;
+    size_t len = strlen(path);
+    if (len < 4) return false;
+
+    // 1. 확장자 체크 (.png / .PNG 등)
+    const char *ext = path + len - 4;
+    if (ext[0] == '.' &&
+        (ext[1] == 'p' || ext[1] == 'P') &&
+        (ext[2] == 'n' || ext[2] == 'N') &&
+        (ext[3] == 'g' || ext[3] == 'G')) {
+        return true;
+    }
+
+    // 2. 파일 헤더 시그니처 체크 (8바이트 PNG 매직 넘버)
+    lfs_t *lfs = lfs_pico_get_fs();
+    if (!lfs) return false;
+
+    lfs_file_t file;
+    if (lfs_file_open(lfs, &file, path, LFS_O_RDONLY) != 0) {
+        return false;
+    }
+
+    uint8_t sig[8];
+    lfs_ssize_t rd = lfs_file_read(lfs, &file, sig, sizeof(sig));
+    lfs_file_close(lfs, &file);
+
+    if (rd == 8 &&
+        sig[0] == 0x89 && sig[1] == 0x50 && sig[2] == 0x4E && sig[3] == 0x47 &&
+        sig[4] == 0x0D && sig[5] == 0x0A && sig[6] == 0x1A && sig[7] == 0x0A) {
+        return true;
+    }
+
+    return false;
+}
+
+static widget_act wnd_png_viewer(uint16_t *buf, uint8_t *ctx, bool b_1st, const char *path) {
+    (void)ctx;
+    if (!buf) return WG_NONE;
+
+    if (b_1st) {
+        gfx_clear(buf, COLOR_BLACK);
+
+        if (!path || path[0] == '\0') {
+            gfx_draw_string(buf, 10, 50, "No File", COLOR_RED, GFX_COLOR_TRANSPARENT, 1);
+            render_footer(buf, "Invalid Path", "[CANCEL]");
+            return WG_NONE;
+        }
+
+        lfs_t *lfs = lfs_pico_get_fs();
+        if (!lfs) {
+            gfx_draw_string(buf, 10, 50, "FS Error", COLOR_RED, GFX_COLOR_TRANSPARENT, 1);
+            render_footer(buf, "Not Mounted", "[CANCEL]");
+            return WG_NONE;
+        }
+
+        lfs_file_t file;
+        int err = lfs_file_open(lfs, &file, path, LFS_O_RDONLY);
+        if (err) {
+            gfx_draw_string(buf, 10, 50, "Open Error", COLOR_RED, GFX_COLOR_TRANSPARENT, 1);
+            char err_str[32];
+            snprintf(err_str, sizeof(err_str), "Err: %d", err);
+            gfx_draw_string(buf, 10, 65, err_str, COLOR_WHITE, GFX_COLOR_TRANSPARENT, 1);
+            render_footer(buf, "Failed to Open", "[CANCEL]");
+            return WG_NONE;
+        }
+
+        lfs_soff_t file_size = lfs_file_size(lfs, &file);
+        if (file_size <= 0 || file_size > (128 * 1024)) { // 128KB 제한 (메모리 보호)
+            lfs_file_close(lfs, &file);
+            gfx_draw_string(buf, 10, 50, "File too large", COLOR_RED, GFX_COLOR_TRANSPARENT, 1);
+            render_footer(buf, "Size limit", "[CANCEL]");
+            return WG_NONE;
+        }
+
+        uint8_t *file_data = (uint8_t *)malloc(file_size);
+        if (!file_data) {
+            lfs_file_close(lfs, &file);
+            gfx_draw_string(buf, 10, 50, "Out of Memory", COLOR_RED, GFX_COLOR_TRANSPARENT, 1);
+            render_footer(buf, "malloc failed", "[CANCEL]");
+            return WG_NONE;
+        }
+
+        lfs_file_read(lfs, &file, file_data, file_size);
+        lfs_file_close(lfs, &file);
+
+        // uPNG 디코딩
+        upng_t *upng = upng_new_from_bytes(file_data, file_size);
+        if (!upng) {
+            free(file_data);
+            gfx_draw_string(buf, 10, 50, "uPNG init err", COLOR_RED, GFX_COLOR_TRANSPARENT, 1);
+            render_footer(buf, "Decode Error", "[CANCEL]");
+            return WG_NONE;
+        }
+
+        upng_error decode_res = upng_decode(upng);
+        free(file_data); // 원본 파일 버퍼 즉시 해제
+
+        if (decode_res != UPNG_EOK) {
+            char err_str[32];
+            snprintf(err_str, sizeof(err_str), "Decode: %d", (int)decode_res);
+            gfx_draw_string(buf, 10, 50, err_str, COLOR_RED, GFX_COLOR_TRANSPARENT, 1);
+            upng_free(upng);
+            render_footer(buf, "Decode Failed", "[CANCEL]");
+            return WG_NONE;
+        }
+
+        unsigned img_w = upng_get_width(upng);
+        unsigned img_h = upng_get_height(upng);
+        upng_format fmt = upng_get_format(upng);
+        const unsigned char *src = upng_get_buffer(upng);
+
+        // 화면 중앙 배치 좌표 계산
+        int offset_x = (LCD_WIDTH - (int)img_w) / 2;
+        int offset_y = (LCD_HEIGHT - (int)img_h) / 2;
+
+        if (fmt == UPNG_RGBA8) {
+            for (int y = 0; y < (int)img_h; y++) {
+                int sy = offset_y + y;
+                if (sy < 0 || sy >= LCD_HEIGHT) continue;
+                for (int x = 0; x < (int)img_w; x++) {
+                    int sx = offset_x + x;
+                    if (sx < 0 || sx >= LCD_WIDTH) continue;
+                    const unsigned char *p = src + (y * img_w + x) * 4;
+                    if (p[3] < 32) continue; // 투명 픽셀은 건너뜀
+                    uint8_t r = p[0], g = p[1], b = p[2];
+                    buf[sy * LCD_WIDTH + sx] = ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3);
+                }
+            }
+        } else if (fmt == UPNG_RGB8) {
+            for (int y = 0; y < (int)img_h; y++) {
+                int sy = offset_y + y;
+                if (sy < 0 || sy >= LCD_HEIGHT) continue;
+                for (int x = 0; x < (int)img_w; x++) {
+                    int sx = offset_x + x;
+                    if (sx < 0 || sx >= LCD_WIDTH) continue;
+                    const unsigned char *p = src + (y * img_w + x) * 3;
+                    uint8_t r = p[0], g = p[1], b = p[2];
+                    buf[sy * LCD_WIDTH + sx] = ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3);
+                }
+            }
+        } else if (fmt == UPNG_LUMINANCE8) {
+            for (int y = 0; y < (int)img_h; y++) {
+                int sy = offset_y + y;
+                if (sy < 0 || sy >= LCD_HEIGHT) continue;
+                for (int x = 0; x < (int)img_w; x++) {
+                    int sx = offset_x + x;
+                    if (sx < 0 || sx >= LCD_WIDTH) continue;
+                    uint8_t l = src[y * img_w + x];
+                    buf[sy * LCD_WIDTH + sx] = ((l & 0xF8) << 8) | ((l & 0xFC) << 3) | (l >> 3);
+                }
+            }
+        }
+
+        upng_free(upng);
+        return WG_NONE;
+    }
+
+    // 이미지가 표시된 상태에서 버튼을 누르면 종료
+    if (button_was_pressed(BTN_CANCEL) || button_was_pressed(BTN_OK)) {
+        return WG_EXIT;
+    }
+
+    return WG_NONE;
+}
+
 
 // ---------------------------------------------------------------------------
 // 최상위 메인 화면 (대기/Standby)
@@ -733,9 +1178,10 @@ static void render_main(uint16_t *buf, uint8_t* ctx, int win_id, bool b_1st) {
 // Context buffer & 최상위 컨트롤러
 // ---------------------------------------------------------------------------
 // ctx_buf 레이아웃:
-//   [main_ctx (4B)] [menu_ctx (12B)] [자식 위젯 ctx ...]
+//   [main_ctx (8B)] [menu_ctx (12B)] [자식 위젯 ctx ...]
 // ---------------------------------------------------------------------------
-static uint8_t ctx_buf[512];
+static uint8_t ctx_buf[2048];
+static char s_selected_file[MAX_PATH_LEN];
 
 typedef struct _main_ctx {
     bool b_active;  // true: standby 화면, false: 메뉴 위젯 활성
@@ -745,12 +1191,14 @@ typedef struct _main_ctx {
 
 void ui_init(void) {
     memset(ctx_buf, 0, sizeof(ctx_buf));
+    memset(s_selected_file, 0, sizeof(s_selected_file));
     main_ctx* p = (main_ctx*)ctx_buf;
     p->b_active = true;
     p->n_act_win = 0;
 }
 
 #define NUM_MAIN_WIN        (3)
+#define WIN_PNG_VIEWER      (10)
 
 void ui_main(uint16_t* buf) {
     if (!buf) return;
@@ -763,7 +1211,16 @@ void ui_main(uint16_t* buf) {
         // Standby 화면
         if (button_was_pressed(BTN_OK)) {
             p_ctx->b_active = false;
-            wnd_menu(buf, (uint8_t*)p_ctx + sizeof(main_ctx), true);
+            switch(p_ctx->n_act_win)
+            {
+                case 0:
+                    s_selected_file[0] = '\0';
+                    wnd_file(buf, (uint8_t*)p_ctx + sizeof(main_ctx), true, s_selected_file);
+                    break;
+                default:
+                    wnd_menu(buf, (uint8_t*)p_ctx + sizeof(main_ctx), true);
+                    break;
+            }
         }
         else {
             bool b_1st = false;
@@ -776,16 +1233,41 @@ void ui_main(uint16_t* buf) {
                 p_ctx->n_act_win = (p_ctx->n_act_win + NUM_MAIN_WIN - 1) % NUM_MAIN_WIN;
                 b_1st = true;
             }
-            render_main(buf, p_ctx + 1, p_ctx->n_act_win, b_1st);
+            render_main(buf, (uint8_t*)(p_ctx + 1), p_ctx->n_act_win, b_1st);
         }
     }
     else {
+        widget_act ret;
         // 메뉴 위젯 활성
-        widget_act ret = wnd_menu(buf, p_ctx + 1, false);
+        switch(p_ctx->n_act_win)
+        {
+            case 0:
+                ret = wnd_file(buf, (uint8_t*)p_ctx + sizeof(main_ctx), false, s_selected_file);
+                if(s_selected_file[0] != 0) {
+                    printf("Sel: %s\n", s_selected_file);
+                    if (is_png_file(s_selected_file)) {
+                        p_ctx->n_act_win = WIN_PNG_VIEWER;
+                        ret = wnd_png_viewer(buf, (uint8_t*)p_ctx + sizeof(main_ctx), true, s_selected_file);
+                        s_selected_file[0] = 0;
+                        break;
+                    }
+                    s_selected_file[0] = 0;
+                }
+                break;
+            case WIN_PNG_VIEWER:
+                ret = wnd_png_viewer(buf, (uint8_t*)p_ctx + sizeof(main_ctx), false, s_selected_file);
+                break;
+            default:
+                ret = wnd_menu(buf, (uint8_t*)p_ctx + sizeof(main_ctx), false);
+                break;
+        }        
         if (ret == WG_EXIT) {
             // 메뉴에서 Exit → Standby 화면으로
+            if (p_ctx->n_act_win == WIN_PNG_VIEWER) {
+                p_ctx->n_act_win = 0;
+            }
             p_ctx->b_active = true;
-            render_main(buf, p_ctx + 1, p_ctx->n_act_win, true);
+            render_main(buf, (uint8_t*)(p_ctx + 1), p_ctx->n_act_win, true);
         }
     }
 }

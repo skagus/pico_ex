@@ -23,6 +23,7 @@ add_executable(${PROJECT_NAME}
     src/cdc_shell.c
     src/littlefs/lfs.c
     src/littlefs/lfs_util.c
+    src/upng.c
 )
 
 # Generate the PIO header file from our .pio file and add it to our executable
@@ -55,7 +56,8 @@ target_link_libraries(${PROJECT_NAME}
 # Enable USB stdio, Disable UART stdio
 pico_enable_stdio_usb(${PROJECT_NAME} 1)
 pico_enable_stdio_uart(${PROJECT_NAME} 0)
-
+# set_target_properties(${PROJECT_NAME} PROPERTIES COMPILE_DEFINITIONS "PICO_STDIO_USB_CRLF_SUPPORT=0")
+set(PICO_STDIO_USB_DEFAULT_CRLF OFF CACHE BOOL "" FORCE)
 # Add other output formats (e.g., .uf2, .hex, .bin)
 pico_add_extra_outputs(${PROJECT_NAME})
 

@@ -22,7 +22,8 @@ int main(void) {
 
     // 1. 기본 입출력 및 주변장치 초기화
     stdio_init_all();
-
+    stdio_set_translate_crlf(&stdio_usb, false);
+    
     // 2. LittleFS 파일시스템 초기화 (마운트 또는 자동 포맷)
     lfs_pico_init();
 

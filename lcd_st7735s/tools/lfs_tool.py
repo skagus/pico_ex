@@ -158,7 +158,7 @@ class LfsClient:
 
         # 1. put 명령어 전송
         self.ser.reset_input_buffer()
-        cmd = f"put {remote_path} {file_size}\r\n"
+        cmd = f"put {remote_path} {file_size}\r"
         self.ser.write(cmd.encode("utf-8"))
         self.ser.flush()
 
@@ -242,7 +242,7 @@ class LfsClient:
 
         # 1. get 명령어 전송
         self.ser.reset_input_buffer()
-        cmd = f"get {remote_path}\r\n"
+        cmd = f"get {remote_path}\r"
         self.ser.write(cmd.encode("utf-8"))
         self.ser.flush()
 

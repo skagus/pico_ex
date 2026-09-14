@@ -387,6 +387,43 @@ static void cmd_get(int argc, char **argv) {
     printf("\r\nOK\r\n");
 }
 
+
+// 3. cat <file>
+static void cmd_dump(int argc, char **argv) {
+    if (argc < 2) {
+        printf("Usage: cat <filename>\r\n");
+        return;
+    }
+
+    lfs_t *lfs = lfs_pico_get_fs();
+    if (!lfs) {
+        printf("Error: Filesystem not mounted.\r\n");
+        return;
+    }
+
+    lfs_file_t file;
+    int err = lfs_file_open(lfs, &file, argv[1], LFS_O_RDONLY);
+    if (err) {
+        printf("Error opening file '%s' (%d)\r\n", argv[1], err);
+        return;
+    }
+
+    char buf[16];
+    lfs_ssize_t read_bytes;
+    uint32_t x16 = 0;
+    while ((read_bytes = lfs_file_read(lfs, &file, buf, sizeof(buf))) > 0) {
+        printf("%4X : ", x16 * 16);
+        for (int i = 0; i < read_bytes; i++) {
+            printf("%2X ", buf[i]);
+        }
+        printf("\r\n");
+        x16++;
+    }
+
+    lfs_file_close(lfs, &file);
+    printf("\r\n");
+}
+
 // ---------------------------------------------------------------------------
 // 명령어 파싱 및 실행
 // ---------------------------------------------------------------------------
@@ -437,6 +474,8 @@ static void shell_exec_command(char *cmd_line) {
         cmd_put(argc, argv);
     } else if (strcmp(argv[0], "get") == 0) {
         cmd_get(argc, argv);
+    } else if (strcmp(argv[0], "dump") == 0) {
+        cmd_dump(argc, argv);
     } else {
         printf("Unknown command: '%s'. Type 'help' for command list.\r\n", argv[0]);
     }

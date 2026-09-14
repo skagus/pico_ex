@@ -34,4 +34,14 @@ void ui_init(void);
  */
 void ui_main(uint16_t *buf);
 
+/**
+ * @brief LittleFS 파일 선택기 위젯
+ * @param buf 렌더링 대상 프레임 버퍼
+ * @param ctx 위젯 상태 context 버퍼
+ * @param b_1st 첫 호출 여부
+ * @param p_path 시작 디렉터리 경로 또는 선택된 파일 경로가 저장될 버퍼 (NULL 가능)
+ * @return widget_act WG_NONE 또는 WG_EXIT
+ */
+widget_act wnd_file(uint16_t *buf, uint8_t* ctx, bool b_1st, char* p_path);
+
 #endif // UI_MENU_H
