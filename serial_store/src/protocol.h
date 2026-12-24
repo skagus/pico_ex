@@ -1,7 +1,7 @@
 #ifndef NOR_PROTOCOL_H
 #define NOR_PROTOCOL_H
 
-#include "simple_nor_fs.h"
+#include "fs.h"
 
 enum { PROTO_CHUNK = 1024, PROTO_PAYLOAD = PROTO_CHUNK + 2,
        PROTO_RESPONSE = PROTO_CHUNK + 4, PROTO_OVERHEAD = 9 };

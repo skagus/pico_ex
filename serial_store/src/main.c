@@ -1,4 +1,4 @@
-#include "nor_protocol.h"
+#include "protocol.h"
 #include "sched.h"
 
 #include "hardware/flash.h"

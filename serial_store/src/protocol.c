@@ -1,4 +1,4 @@
-#include "nor_protocol.h"
+#include "protocol.h"
 #include "wire_bytes.h"
 
 #include <string.h>

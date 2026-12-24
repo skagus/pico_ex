@@ -13,7 +13,7 @@ set(CMAKE_C_STANDARD 11)
 pico_sdk_init()
 
 add_executable(rp1_fsto
-    src/main.c src/usb_descriptors.c src/nor_protocol.c src/simple_nor_fs.c
+    src/main.c src/usb_descriptors.c src/protocol.c src/fs.c
     src/sched.c src/switch.S
 )
 target_include_directories(rp1_fsto PRIVATE src)

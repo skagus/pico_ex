@@ -1,4 +1,4 @@
-#include "simple_nor_fs.h"
+#include "fs.h"
 #include "wire_bytes.h"
 
 #include <string.h>
